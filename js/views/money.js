@@ -257,7 +257,14 @@ export default {
     const kpis = h('div', { class: 'mn-kpis' });
     const addCard = h('section', { class: 'glass card col' });
     const charts = h('div', { class: 'mn-charts' });
-    const listCard = h('section', { class: 'glass card col' });
+    // the search box is made once and never redrawn: rebuilding it while typing broke Korean input mid-syllable
+    let searchT = 0;
+    const search = h('input', { class: 'input', placeholder: '검색 (내용, 분류)', 'aria-label': '검색', style: { maxWidth: '200px', height: '36px' }, oninput: e => { filter.q = e.target.value; clearTimeout(searchT); searchT = setTimeout(paintList, 150); } });
+    const listCtrls = h('div', { class: 'row wrap', style: { gap: '8px' } });
+    const listBody = h('div');
+    const listCard = h('section', { class: 'glass card col' },
+      h('div', { class: 'row between wrap', style: { gap: '8px' } }, h('h2', { class: 'h2' }, '내역'), h('div', { class: 'row wrap', style: { gap: '8px' } }, listCtrls, search)),
+      listBody);
     const fixedCard = h('section', { class: 'glass card col' });
     el.append(h('div', { class: 'page-head' }, h('h1', { class: 'h1' }, '가계부')), debtBox, h('h2', { class: 'h2 mn-section' }, '수입 · 지출'), head, kpis, addCard, charts, listCard, fixedCard);
 
@@ -338,14 +345,10 @@ export default {
       const all = monthTx().filter(t => (filter.type === 'all' || t.type === filter.type) && (!filter.cat || t.cat === filter.cat) && (!filter.q || `${t.memo} ${CAT[t.cat]?.name} ${t.method}`.toLowerCase().includes(filter.q.toLowerCase())));
       const byDate = {};
       all.sort((a, b) => b.date.localeCompare(a.date)).forEach(t => (byDate[t.date] ||= []).push(t));
-      const search = h('input', { class: 'input', value: filter.q, placeholder: '검색 (내용, 분류)', 'aria-label': '검색', style: { maxWidth: '200px', height: '36px' }, oninput: e => { filter.q = e.target.value; clearTimeout(search.t); search.t = setTimeout(() => { paintList(); const s = listCard.querySelector('input'); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length); }, 250); } });
-      listCard.replaceChildren(
-        h('div', { class: 'row between wrap', style: { gap: '8px' } },
-          h('h2', { class: 'h2' }, '내역'),
-          h('div', { class: 'row wrap', style: { gap: '8px' } },
-            seg([['all', '전체'], ['out', '지출'], ['in', '수입']], filter.type, v => { filter.type = v; paintList(); }),
-            filter.cat ? h('button', { class: 'chip sm ink', onclick: () => { filter.cat = ''; paintList(); paintCharts(); } }, CAT[filter.cat].name, ' ', icon('x', 12)) : null,
-            search)),
+      listCtrls.replaceChildren(
+        seg([['all', '전체'], ['out', '지출'], ['in', '수입']], filter.type, v => { filter.type = v; paintList(); }),
+        filter.cat ? h('button', { class: 'chip sm ink', onclick: () => { filter.cat = ''; paintList(); paintCharts(); } }, CAT[filter.cat].name, ' ', icon('x', 12)) : '');
+      listBody.replaceChildren(
         Object.keys(byDate).length ? h('div', null, Object.entries(byDate).map(([d, list]) => {
           const o = list.filter(t => t.type === 'out').reduce((a, t) => a + t.amount, 0), i = list.filter(t => t.type === 'in').reduce((a, t) => a + t.amount, 0);
           return h('div', { class: 'mn-day' },

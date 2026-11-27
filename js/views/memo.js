@@ -7,7 +7,21 @@ import { memoBlocks } from './memo-blocks.js';
 import { openViewer } from '../viewer.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const plain = html => { const d = document.createElement('div'); d.innerHTML = html || ''; return d.textContent.trim(); };
+// a memo's text for the list preview and search: lines (and toggle titles / table cells) kept apart by a
+// space instead of running together, worked out once per version of the memo
+const plainCache = new Map();
+const plain = html => {
+  html ||= '';
+  let t = plainCache.get(html);
+  if (t === undefined) {
+    const d = document.createElement('div');
+    d.innerHTML = html.replace(/<(br|hr)\b[^>]*>|<\/(div|p|li|td|th|tr|h[1-6]|blockquote)>/gi, '$& ');
+    t = d.textContent.replace(/\s+/g, ' ').trim();
+    if (plainCache.size > 300) plainCache.clear();
+    plainCache.set(html, t);
+  }
+  return t;
+};
 // Browser-made webm recordings carry no length, so the player shows no duration and can't seek.
 // Jumping to the far end once makes the browser read the real length.
 function audioEl(src) {
@@ -60,12 +74,15 @@ export default {
       layout.classList.add('editing');
       setTimeout(() => editor.querySelector('.memo-title')?.focus(), 50);
     }
+    // the search box is made once: rebuilding it on every key broke Korean input mid-syllable
+    const search = h('input', { class: 'input', placeholder: '메모 검색', 'aria-label': '메모 검색', oninput: e => { query = e.target.value; paintList(); } });
+    const results = h('div', { class: 'memo-results' });
+    listBox.append(search, results);
     function paintList() {
       const q = query.trim().toLowerCase();
       const items = s.memos.filter(m => !q || (m.title + ' ' + plain(m.html) + ' ' + m.atts.map(a => a.transcript || a.name || a.url).join(' ')).toLowerCase().includes(q))
         .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt);
-      const search = h('input', { class: 'input', placeholder: '메모 검색', value: query, 'aria-label': '메모 검색', oninput: e => { query = e.target.value; paintList(); search.focus(); } });
-      listBox.replaceChildren(search,
+      results.replaceChildren(
         items.length ? items.map(m => {
           const kinds = [...new Set(m.atts.map(a => a.type))];
           return h('button', { class: 'memo-item' + (cur?.id === m.id ? ' on' : ''), onclick: () => { cur = m; layout.classList.add('editing'); paintList(); paintEditor(); } },
@@ -74,7 +91,6 @@ export default {
             h('span', { class: 'ic' }, new Date(m.updatedAt).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' }),
               kinds.map(k => icon({ audio: 'mic', link: 'link', image: 'image', file: 'clip' }[k], 13)), m.drawing ? icon('pen', 13) : null));
         }) : h('div', { class: 'empty' }, icon('memo', 28), q ? '찾는 메모가 없어요.' : '아직 메모가 없어요.'));
-      const sel = search.value.length; search.setSelectionRange(sel, sel);
     }
 
     function paintEditor() {
@@ -171,9 +187,12 @@ export default {
         h('button', { class: 'btn-icon sm', title: '고정', 'aria-label': '상단 고정', onclick: () => { m.pinned = !m.pinned; commit('memos'); paintList(); toast(m.pinned ? '맨 위에 고정했어요.' : '고정을 풀었어요.'); } }, icon('pin', 16)),
         h('button', { class: 'btn-icon sm', title: '삭제', 'aria-label': '메모 삭제', onclick: async () => { if (await confirmDialog('이 메모를 삭제할까요?', { ok: '삭제', danger: true })) { s.memos = s.memos.filter(x => x !== m); cur = null; commit('memos'); layout.classList.remove('editing'); paintList(); paintEditor(); } } }, icon('trash', 16)),
         penBtn, saveBtn);
+      // toolbar buttons act on the text without taking focus from it: the selection stays, and on a phone
+      // the keyboard doesn't close and reopen on every press
+      tools.addEventListener('mousedown', e => { if (e.target.closest('button') && document.activeElement === body) e.preventDefault(); });
 
       editor.replaceChildren(
-        h('div', { class: 'row' }, h('button', { class: 'btn-icon sm', 'aria-label': '목록으로', style: { display: matchMedia('(max-width: 860px)').matches ? '' : 'none' }, onclick: () => { layout.classList.remove('editing'); } }, icon('left', 18)), title),
+        h('div', { class: 'row' }, h('button', { class: 'btn-icon sm memo-back', 'aria-label': '목록으로', onclick: () => { layout.classList.remove('editing'); } }, icon('left', 18)), title),
         tools, recBox, blocks.tableBar, wrap);
 
       function save() {
@@ -365,9 +384,11 @@ export default {
     ctx.cleanup(() => { stopRecording?.(); destroyBlocks?.(); });
     // the pinned toolbar slips away 3 s after scrolling stops (only while it's pinned, not while it's in
     // use) and comes back the moment the memo scrolls again
+    // It stays while you're writing in the memo, and any tap or key in the editor brings it straight back,
+    // so a button is never "missing" when you reach for it.
     const view = document.getElementById('view');
     let idle = 0;
-    const onScroll = () => {
+    const show = () => {
       const bar = el.querySelector('.memo-tools');
       if (!bar) return;
       bar.classList.remove('tucked');
@@ -375,11 +396,14 @@ export default {
       idle = setTimeout(() => {
         const above = bar.previousElementSibling?.getBoundingClientRect(); // the title row sits right above it unless pinned
         const pinned = above && above.bottom < bar.getBoundingClientRect().top - 30;
-        if (pinned && !bar.matches(':hover, :focus-within')) bar.classList.add('tucked');
+        if (pinned && !bar.matches(':hover, :focus-within') && !editor.contains(document.activeElement)) bar.classList.add('tucked');
       }, 3000);
     };
-    view.addEventListener('scroll', onScroll, { passive: true });
-    ctx.cleanup(() => { view.removeEventListener('scroll', onScroll); clearTimeout(idle); });
+    view.addEventListener('scroll', show, { passive: true });
+    editor.addEventListener('pointerdown', show);
+    editor.addEventListener('keydown', show);
+    editor.addEventListener('focusin', show);
+    ctx.cleanup(() => { view.removeEventListener('scroll', show); clearTimeout(idle); });
     paintList(); paintEditor();
   },
 };
