@@ -107,6 +107,8 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
+/* taps act at once: no double-tap-zoom wait and no grey flash on phones */
+button, a, select, label, [role="button"], .tb, .chip, .nav-item { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 img, video { max-width: 100%; }
 a { color: inherit; }
 [hidden] { display: none !important; }
@@ -175,10 +177,11 @@ a { color: inherit; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   height: 40px; padding: 0 16px; border-radius: 999px; font-weight: 600; font-size: 14px;
-  transition: transform .6s var(--spring), background-color .25s, box-shadow .25s, opacity .2s;
+  transition: transform .22s var(--ease), background-color .15s, box-shadow .15s, opacity .15s;
   white-space: nowrap; user-select: none; position: relative; overflow: hidden;
 }
-.btn:active, .btn-icon:active, .chip:active, .nav-item:active, .check:active { transform: scale(.93); transition-duration: .12s; transition-timing-function: var(--ease); }
+/* pressing shows at once; letting go springs back quickly */
+.btn:active, .btn-icon:active, .chip:active, .nav-item:active, .check:active { transform: scale(.94); transition-duration: 0s; }
 .btn-ink { background: var(--ink); color: var(--ink-fg); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
 .btn-ink:hover { box-shadow: 0 8px 26px rgba(0,0,0,.24); }
 .btn-ghost { background: var(--tint); }
@@ -190,7 +193,7 @@ a { color: inherit; }
 .btn[disabled], .btn-icon[disabled] { opacity: .4; pointer-events: none; }
 .btn-icon {
   display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; flex: none;
-  transition: transform .6s var(--spring), background-color .2s;
+  transition: transform .22s var(--ease), background-color .15s;
 }
 .btn-icon:hover { background: var(--tint); }
 .btn-icon.on { background: var(--ink); color: var(--ink-fg); }
@@ -838,6 +841,12 @@ html.theme-vt::view-transition-old(page), html.theme-vt::view-transition-new(pag
 .memo-item .pv { font-size: 12.5px; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memo-item .ic { display: flex; gap: 6px; opacity: .6; font-size: 11.5px; align-items: center; }
 .memo-editor { border-radius: var(--r-lg); padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* the editor and list are solid panels: a live blur behind a long memo had to be redrawn on every keystroke */
+.memo-editor, .memo-list { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.memo-editor::before { display: none; }
+.memo-results { display: flex; flex-direction: column; gap: 8px; }
+.memo-back { display: none; } /* phones show the list and the memo one at a time: the way back to the list */
+@media (max-width: 860px) { .memo-back { display: inline-grid; } }
 .memo-title { font-size: 24px; font-weight: 750; letter-spacing: -.03em; }
 /* the formatting bar stays just under the top bar while a long memo scrolls */
 /* (top: 0 is already just below the top bar: the scrolling view's padding makes room for it) */
@@ -868,15 +877,16 @@ html.theme-vt::view-transition-old(page), html.theme-vt::view-transition-new(pag
 .memo-body hr.mhr { border: 0; height: 1px; background: var(--hair-2); margin: 18px 0; }
 .memo-body .mtoggle { margin: 6px 0; }
 .memo-body .mt-head { display: flex; align-items: flex-start; gap: 4px; }
-.memo-body .mt-arrow { width: 24px; height: 24px; flex: none; margin-top: 4px; border-radius: 7px; cursor: pointer; display: grid; place-items: center; user-select: none; transition: background-color .2s; }
-.memo-body .mt-arrow:hover { background: var(--tint-2); }
-.memo-body .mt-arrow::before { content: ""; border-left: 6px solid currentColor; border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; transition: transform .45s var(--ease); }
+.memo-body .mt-arrow { width: 28px; height: 28px; flex: none; margin: 2px 0 0 -2px; border-radius: 7px; cursor: pointer; display: grid; place-items: center; user-select: none; -webkit-user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.memo-body .mt-arrow:hover, .memo-body .mt-arrow:active { background: var(--tint-2); }
+.memo-body .mt-arrow::before { content: ""; border-left: 6px solid currentColor; border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; transition: transform .12s ease-out; }
 .memo-body .mtoggle.open > .mt-head .mt-arrow::before { transform: rotate(90deg); }
 .memo-body .mt-title { flex: 1; min-width: 0; font-weight: 650; outline: none; position: relative; }
 .memo-body .mt-title:has(> br:only-child)::before, .memo-body .mt-title:empty::before { content: "토글 제목"; color: var(--faint); font-weight: 500; position: absolute; left: 0; top: 0; pointer-events: none; }
-.memo-body .mt-body { display: grid; grid-template-rows: 0fr; opacity: 0; padding-left: 28px; transition: grid-template-rows .5s var(--ease), opacity .35s var(--ease); }
-.memo-body .mtoggle.open > .mt-body { grid-template-rows: 1fr; opacity: 1; }
-.memo-body .mt-inner { min-height: 0; overflow: hidden; }
+/* folded = really gone (no slow height animation, and the caret / arrow keys can't wander into it) */
+.memo-body .mt-body { display: none; padding-left: 28px; }
+.memo-body .mtoggle.open > .mt-body { display: block; }
+.memo-body .mt-inner { min-height: 0; }
 .ink-layer { position: absolute; inset: 0; pointer-events: none; }
 .ink-layer img { width: 100%; height: 100%; display: block; }
 .draw-canvas { position: absolute; left: 0; top: 0; touch-action: none; cursor: crosshair; z-index: 2; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--fg); }
@@ -1032,10 +1042,10 @@ html.theme-vt::view-transition-old(page), html.theme-vt::view-transition-new(pag
 .ribbon-body { display: flex; gap: 4px; padding: 8px; align-items: center; flex-wrap: wrap; background: var(--glass-strong); min-height: 54px; }
 .rgroup { display: flex; gap: 2px; align-items: center; padding: 0 6px; border-right: 1px solid var(--hair); }
 .rgroup:last-child { border-right: 0; }
-.tb { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; min-width: 34px; padding: 0 8px; border-radius: 9px; font-size: 12.5px; font-weight: 600; transition: background-color .15s, transform .55s var(--spring); white-space: nowrap; }
+.tb { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; min-width: 34px; padding: 0 8px; border-radius: 9px; font-size: 12.5px; font-weight: 600; transition: background-color .1s, transform .18s var(--ease); white-space: nowrap; user-select: none; -webkit-user-select: none; }
 .tb:hover { background: var(--tint-2); }
 .tb.on { background: var(--ink); color: var(--ink-fg); }
-.tb:active { transform: scale(.92); }
+.tb:active { transform: scale(.92); background: var(--tint-2); transition-duration: 0s; }
 .tb .lb { font-size: 12px; }
 .tb-select { height: 32px; border-radius: 9px; background: var(--tint); border: 0; padding: 0 26px 0 10px; font-size: 13px; max-width: 150px; }
 .tb-color { position: relative; }
@@ -1561,11 +1571,11 @@ body { overscroll-behavior: none; }
 
 /* 메모장 in 블랙: the big editor and list were frosted glass with a white sheen, which read as a bright grey
    slab on the near-black page; make them deep, quiet panels and mark the open memo without a white block */
-:root[data-theme="dark"] :is(.memo-editor, .memo-list) { background: rgba(14, 16, 21, .78); }
+:root[data-theme="dark"] :is(.memo-editor, .memo-list) { background: #0E1015; }
 :root[data-theme="dark"] :is(.memo-editor, .memo-list)::before { opacity: .18; }
 :root[data-theme="dark"] .memo-item.on { background: var(--tint-2); color: var(--fg); box-shadow: inset 3px 0 0 var(--accent); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) :is(.memo-editor, .memo-list) { background: rgba(14, 16, 21, .78); }
+  :root:not([data-theme]) :is(.memo-editor, .memo-list) { background: #0E1015; }
   :root:not([data-theme]) :is(.memo-editor, .memo-list)::before { opacity: .18; }
   :root:not([data-theme]) .memo-item.on { background: var(--tint-2); color: var(--fg); box-shadow: inset 3px 0 0 var(--accent); }
 }

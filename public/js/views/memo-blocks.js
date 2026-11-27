@@ -70,18 +70,32 @@ export function memoBlocks(body, onChange) {
     onChange();
   }
   function toggle() {
-    insertHTML(`<div class="mtoggle open">${HEAD}<div class="mt-body"><div class="mt-inner"><div><br></div></div></div></div><div><br></div>`);
-    const all = body.querySelectorAll('.mtoggle .mt-title');
-    const t = [...all].reverse().find(x => !x.textContent.trim());
+    insertHTML(`<div class="mtoggle open" data-new="1">${HEAD}<div class="mt-body"><div class="mt-inner"><div><br></div></div></div></div><div><br></div>`);
+    // put the caret in the title of the toggle just made (not some other empty one further down)
+    const tg = body.querySelector('.mtoggle[data-new]');
+    tg?.removeAttribute('data-new');
+    const t = tg?.querySelector('.mt-title');
     if (t) placeCaret(t);
   }
-  body.addEventListener('click', e => {
-    const arrow = e.target.closest('.mt-arrow');
-    if (!arrow || !body.contains(arrow)) return;
-    e.preventDefault();
-    arrow.closest('.mtoggle').classList.toggle('open');
+  // the arrow folds / unfolds at once on press. Pressing it doesn't move the caret or (on phones) bring up
+  // the keyboard, and folding a toggle you're typing in moves the caret to its title, so what you type next
+  // never lands in the hidden part.
+  function flip(arrow) {
+    const tg = arrow.closest('.mtoggle');
+    const open = !tg.classList.contains('open');
+    tg.classList.toggle('open', open);
+    const s = getSelection();
+    const bodyEl = [...tg.children].find(c => c.classList.contains('mt-body'));
+    if (!open && s.rangeCount && bodyEl?.contains(s.anchorNode)) placeCaret(tg.querySelector('.mt-title'), true);
     onChange();
+  }
+  body.addEventListener('pointerdown', e => {
+    const arrow = e.target.closest('.mt-arrow');
+    if (!arrow || !body.contains(arrow) || e.button > 0) return;
+    e.preventDefault(); // no focus change, no caret jump
+    flip(arrow);
   });
+  body.addEventListener('click', e => { if (e.target.closest('.mt-arrow') && body.contains(e.target)) e.preventDefault(); });
 
   // ----- table -----
   function tablePicker() {
@@ -127,32 +141,38 @@ export function memoBlocks(body, onChange) {
       else if (i >= 0) placeCaret(cells[i], true);
       return;
     }
+    // Backspace at the very start of a title would delete the arrow; turn the toggle back into text instead
+    const title = inside(body, s.anchorNode, 'mt-title');
+    if (title && e.key === 'Backspace' && s.isCollapsed) {
+      const r = s.getRangeAt(0).cloneRange(); r.selectNodeContents(title); r.setEnd(s.anchorNode, s.anchorOffset);
+      if (!r.toString().length) { e.preventDefault(); unwrap(title.closest('.mtoggle')); }
+    }
+  });
+  // Enter is handled when the new line is about to be made (beforeinput), not on keydown: with Korean input
+  // the keydown for Enter arrives mid-composition and was skipped, so the title split in two
+  body.addEventListener('beforeinput', e => {
+    if (e.inputType !== 'insertParagraph') return;
+    const s = getSelection();
+    if (!s.rangeCount) return;
     // Enter in a toggle title jumps into its body (and opens it) instead of splitting the title
     const title = inside(body, s.anchorNode, 'mt-title');
-    if (title && e.key === 'Enter' && !e.shiftKey) {
+    if (title) {
       e.preventDefault();
       const tg = title.closest('.mtoggle'); tg.classList.add('open');
       const first = tg.querySelector('.mt-inner > *') || tg.querySelector('.mt-inner');
       placeCaret(first); onChange();
       return;
     }
-    // Backspace at the very start of a title would delete the arrow; turn the toggle back into text instead
-    if (title && e.key === 'Backspace' && s.isCollapsed) {
-      const r = s.getRangeAt(0).cloneRange(); r.selectNodeContents(title); r.setEnd(s.anchorNode, s.anchorOffset);
-      if (!r.toString().length) { e.preventDefault(); unwrap(title.closest('.mtoggle')); }
-      return;
-    }
     // Enter on an empty last line inside a toggle leaves the toggle (like Notion)
     const inner = inside(body, s.anchorNode, 'mt-inner');
-    if (inner && e.key === 'Enter' && !e.shiftKey) {
-      let line = s.anchorNode; while (line && line.parentNode !== inner) line = line.parentNode;
-      if (line && line === inner.lastElementChild && !line.textContent.trim() && !line.querySelector?.('img,table,hr') && inner.children.length > 1) {
-        e.preventDefault();
-        line.remove();
-        const out = document.createElement('div'); out.innerHTML = '<br>';
-        inner.closest('.mtoggle').after(out);
-        placeCaret(out); onChange();
-      }
+    if (!inner) return;
+    let line = s.anchorNode; while (line && line.parentNode !== inner) line = line.parentNode;
+    if (line && line === inner.lastElementChild && !line.textContent.trim() && !line.querySelector?.('img,table,hr') && inner.children.length > 1) {
+      e.preventDefault();
+      line.remove();
+      const out = document.createElement('div'); out.innerHTML = '<br>';
+      inner.closest('.mtoggle').after(out);
+      placeCaret(out); onChange();
     }
   });
 
